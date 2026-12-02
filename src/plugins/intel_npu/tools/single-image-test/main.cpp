@@ -1906,7 +1906,7 @@ bool testNRMSE(const TensorMap& outputs, const TensorMap& references, const Layo
 //
 
 bool computeL2Norm(const ov::Tensor& output, const ov::Tensor& reference, double threshold,
-                    const std::optional<std::pair<double, double>>& dequant) {
+                   const std::optional<std::pair<double, double>>& dequant) {
     if (output.get_size() != reference.get_size()) {
         std::cout << "Output and reference tensors have different sizes" << std::endl;
         return false;
@@ -1916,20 +1916,26 @@ bool computeL2Norm(const ov::Tensor& output, const ov::Tensor& reference, double
     const ov::Tensor referenceFP32 = npu::utils::toFP32(reference);
 
     const auto size = outputFP32.get_size();
-    const auto* referenceData = referenceFP32.data<const float>();
-
-    // Optionally dequantize the inference output before comparing against the (untouched) reference:
-    // dequantized = (quantized - zero_point) * scale. The reference tensor is never modified.
-    std::vector<float> dequantizedOutput;
     const float* outputData = outputFP32.data<const float>();
+    const float* referenceData = referenceFP32.data<const float>();
+
+    // Optionally dequantize both the inference output and the reference before comparing:
+    // dequantized = (quantized - zero_point) * scale. Both tensors use the same scale and zero point,
+    // because the reference is a quantized tensor of the same layer, as its element type shows.
+    std::vector<float> dequantizedOutput;
+    std::vector<float> dequantizedReference;
     if (dequant.has_value()) {
         const double scale = dequant->first;
         const double zeroPoint = dequant->second;
         dequantizedOutput.resize(size);
+        dequantizedReference.resize(size);
         for (size_t i = 0; i < size; ++i) {
             dequantizedOutput[i] = static_cast<float>((static_cast<double>(outputData[i]) - zeroPoint) * scale);
+            dequantizedReference[i] =
+                    static_cast<float>((static_cast<double>(referenceData[i]) - zeroPoint) * scale);
         }
         outputData = dequantizedOutput.data();
+        referenceData = dequantizedReference.data();
     }
 
     double sumSquares = 0.0;
